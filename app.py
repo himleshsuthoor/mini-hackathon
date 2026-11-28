@@ -47,9 +47,9 @@ for task in task_list:
     col1, col2, col3 = st.columns([6, 1, 1])
 
     if task["done"]:
-     col1.write(f"~~{plain(task['title'])}~~ ({task['subject']}, due {task['deadline']})")
+        col1.write(f"~~{plain(task['title'])}~~ ({task['subject']}, due {task['deadline']})")
     else:
-     col1.write(f"**{task['priority']}**: {plain(task['title'])} ({task['subject']}, due {task['deadline']})")
+        col1.write(f"**{task['priority']}**: {plain(task['title'])} ({task['subject']}, due {task['deadline']})")
 
     if not task["done"]:
         if col2.button("Done", key=f"done_{task['id']}"):
