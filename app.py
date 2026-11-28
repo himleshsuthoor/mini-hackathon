@@ -4,6 +4,11 @@ import tasks
 
 SUBJECTS = ["Machine Learning", "Database Systems", "Calculus", "Other"]
 
+def plain(text):
+    for ch in ["\\", "*", "_", "~", "`", "$", "[", "]"]:
+        text = text.replace(ch, "\\" + ch)
+    return text
+
 st.set_page_config(page_title="StudyBuddy", page_icon="📚")
 st.title("StudyBuddy - Student Task Manager")
 
@@ -42,9 +47,9 @@ for task in task_list:
     col1, col2, col3 = st.columns([6, 1, 1])
 
     if task["done"]:
-        col1.write(f"~~{task['title']}~~ ({task['subject']}, due {task['deadline']})")
+     col1.write(f"~~{plain(task['title'])}~~ ({task['subject']}, due {task['deadline']})")
     else:
-        col1.write(f"**{task['priority']}**: {task['title']} ({task['subject']}, due {task['deadline']})")
+     col1.write(f"**{task['priority']}**: {plain(task['title'])} ({task['subject']}, due {task['deadline']})")
 
     if not task["done"]:
         if col2.button("Done", key=f"done_{task['id']}"):
