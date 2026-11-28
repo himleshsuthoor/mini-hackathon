@@ -34,3 +34,11 @@ cd mini-hackathon
 pip install -r requirements.txt
 streamlit run app.py
 ```
+
+## Al Log
+| Tool | What we used it for | What it got wrong / what we fixed |
+
+Gemini | Writing 'tasks.py' storage, sorting, task update, and progress summary functions | 'load_tasks()' only checked if 'tasks.json' existed, causing a 'JSONDecodeError' crash when the file was empty or
+invalid; we wrapped 'json.load()' in `try'/'except json JSONDecodeError' to return '[]' safely
+|ChatGPT | Building the Streamlit form, task list, subject filter, and Done/Delete buttons in 'app.py' | `col1.write()' rendered task titles as Markdown, turning inputs like '*Read chapter 5*' into italics and hiding the
+asterisks; we added a 'plain()' helper to escape Markdown characters so titles display literally |
