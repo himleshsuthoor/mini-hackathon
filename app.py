@@ -1,3 +1,4 @@
+
 import streamlit as st
 from datetime import date
 import tasks
@@ -28,16 +29,16 @@ if submitted:
         tasks.add_task(title.strip(), subject, deadline, priority)
         st.success("Task added.")
 
+        if deadline < date.today():
+            st.warning("This task has an overdue deadline!")
+
 st.subheader("Your tasks")
 
 summary = tasks.progress_summary()
-
 st.progress(summary["percent"] / 100)
-
 st.write(f"{summary['done']} of {summary['total']} tasks completed ({summary['percent']}%)")
 
 selected_subject = st.selectbox("Filter by subject", ["All"] + SUBJECTS)
-
 task_list = tasks.get_sorted_tasks(selected_subject)
 
 if len(task_list) == 0:
@@ -46,8 +47,19 @@ if len(task_list) == 0:
 for task in task_list:
     col1, col2, col3 = st.columns([6, 1, 1])
 
+    task_deadline = task["deadline"]
+
+    if isinstance(task_deadline, str):
+        task_deadline = date.fromisoformat(task_deadline)
+
+    is_overdue = not task["done"] and task_deadline < date.today()
+
     if task["done"]:
         col1.write(f"~~{plain(task['title'])}~~ ({task['subject']}, due {task['deadline']})")
+
+    elif is_overdue:
+        col1.write(f"⚠️ **OVERDUE** - {plain(task['title'])} ({task['subject']}, due {task['deadline']})")
+
     else:
         col1.write(f"**{task['priority']}**: {plain(task['title'])} ({task['subject']}, due {task['deadline']})")
 
