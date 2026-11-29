@@ -39,7 +39,21 @@ st.progress(summary["percent"] / 100)
 st.write(f"{summary['done']} of {summary['total']} tasks completed ({summary['percent']}%)")
 
 selected_subject = st.selectbox("Filter by subject", ["All"] + SUBJECTS)
+
+search_query = st.text_input(
+    "Search Tasks",
+    placeholder="Search by task title..."
+)
+
 task_list = tasks.get_sorted_tasks(selected_subject)
+
+query = search_query.strip().lower()
+
+if query:
+    task_list = [
+        task for task in task_list
+        if query in task["title"].lower()
+    ]
 
 if len(task_list) == 0:
     st.info("No tasks yet. Add your first task above.")
@@ -55,13 +69,20 @@ for task in task_list:
     is_overdue = not task["done"] and task_deadline < date.today()
 
     if task["done"]:
-        col1.write(f"~~{plain(task['title'])}~~ ({task['subject']}, due {task['deadline']})")
-
+        col1.write(
+            f"~~{plain(task['title'])}~~ "
+            f"({task['subject']}, due {task['deadline']})"
+        )
     elif is_overdue:
-        col1.write(f"⚠️ **OVERDUE** - {plain(task['title'])} ({task['subject']}, due {task['deadline']})")
-
+        col1.write(
+            f"⚠️ **OVERDUE** - {plain(task['title'])} "
+            f"({task['subject']}, due {task['deadline']})"
+        )
     else:
-        col1.write(f"**{task['priority']}**: {plain(task['title'])} ({task['subject']}, due {task['deadline']})")
+        col1.write(
+            f"**{task['priority']}**: {plain(task['title'])} "
+            f"({task['subject']}, due {task['deadline']})"
+        )
 
     if not task["done"]:
         if col2.button("Done", key=f"done_{task['id']}"):
