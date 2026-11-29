@@ -68,19 +68,27 @@ for task in task_list:
 
     is_overdue = not task["done"] and task_deadline < date.today()
 
+    if task["priority"] == "High":
+        priority_label = ":red[**HIGH**]"
+    elif task["priority"] == "Medium":
+        priority_label = ":blue[**MEDIUM**]"
+    else:
+        priority_label = ":green[**LOW**]"
+
     if task["done"]:
         col1.write(
             f"~~{plain(task['title'])}~~ "
             f"({task['subject']}, due {task['deadline']})"
         )
     elif is_overdue:
-        col1.write(
-            f"⚠️ **OVERDUE** - {plain(task['title'])} "
+        col1.markdown(
+            f"⚠️ **OVERDUE** - {priority_label}: "
+            f"{plain(task['title'])} "
             f"({task['subject']}, due {task['deadline']})"
         )
     else:
-        col1.write(
-            f"**{task['priority']}**: {plain(task['title'])} "
+        col1.markdown(
+            f"{priority_label}: {plain(task['title'])} "
             f"({task['subject']}, due {task['deadline']})"
         )
 
