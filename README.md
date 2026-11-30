@@ -1,6 +1,6 @@
 # StudyBuddy - Student Task Manager
 
-Live demo: https://mini-hackathon-studdybuddy.streamlit.app/
+deploy site: https://mini-hackathon-studdybuddy.streamlit.app/
 
 ## Problem
 
