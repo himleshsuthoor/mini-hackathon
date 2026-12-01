@@ -1,8 +1,19 @@
 
 import streamlit as st
-from datetime import date
+import pandas as pd
+import calendar
+import csv
+import io
+
+from datetime import date, timedelta
 from html import escape
+
 import tasks
+
+
+# ==================================
+# CONSTANTS
+# ==================================
 
 SUBJECTS = [
     "Machine Learning",
@@ -13,8 +24,18 @@ SUBJECTS = [
 
 PRIORITIES = ["High", "Medium", "Low"]
 
+STATUS_OPTIONS = [
+    "All",
+    "Pending",
+    "Completed",
+    "Overdue"
+]
 
-# Helper functions
+
+# ==================================
+# HELPER FUNCTIONS
+# ==================================
+
 def plain(text):
     for ch in ["\\", "*", "_", "~", "`", "$", "[", "]"]:
         text = text.replace(ch, "\\" + ch)
@@ -39,7 +60,59 @@ def get_priority_label(priority):
         return ":green[**LOW**]"
 
 
-# Page configuration
+def get_task_status(task, today):
+    if task["done"]:
+        return "Completed"
+
+    if get_deadline(task) < today:
+        return "Overdue"
+
+    return "Pending"
+
+
+def get_tasks_for_date(task_list, selected_date):
+    return [
+        task for task in task_list
+        if get_deadline(task) == selected_date
+    ]
+
+
+def create_csv(task_list):
+    output = io.StringIO()
+
+    fieldnames = [
+        "ID",
+        "Title",
+        "Subject",
+        "Deadline",
+        "Priority",
+        "Status"
+    ]
+
+    writer = csv.DictWriter(
+        output,
+        fieldnames=fieldnames
+    )
+
+    writer.writeheader()
+
+    for task in task_list:
+        writer.writerow({
+            "ID": task["id"],
+            "Title": task["title"],
+            "Subject": task["subject"],
+            "Deadline": task["deadline"],
+            "Priority": task["priority"],
+            "Status": "Completed" if task["done"] else "Pending"
+        })
+
+    return output.getvalue()
+
+
+# ==================================
+# PAGE CONFIGURATION
+# ==================================
+
 st.set_page_config(
     page_title="StudyBuddy",
     page_icon="📚",
@@ -47,7 +120,10 @@ st.set_page_config(
 )
 
 
-# Custom CSS
+# ==================================
+# CUSTOM CSS
+# ==================================
+
 st.markdown("""
 <style>
 
@@ -61,8 +137,6 @@ st.markdown("""
         max-width: 1400px;
     }
 
-    /* Sidebar */
-
     [data-testid="stSidebar"] {
         background: linear-gradient(
             180deg,
@@ -74,8 +148,6 @@ st.markdown("""
     [data-testid="stSidebar"] * {
         color: white;
     }
-
-    /* Welcome Banner */
 
     .hero {
         background: linear-gradient(
@@ -103,8 +175,6 @@ st.markdown("""
         margin-bottom: 0;
     }
 
-    /* Statistics Cards */
-
     div[data-testid="stMetric"] {
         background: white;
         padding: 22px;
@@ -121,14 +191,6 @@ st.markdown("""
     div[data-testid="stMetricLabel"] {
         color: #64748b;
     }
-
-    /* Section Headings */
-
-    h2, h3 {
-        color: #1e293b;
-    }
-
-    /* Task Cards */
 
     .task-card {
         background: white;
@@ -151,8 +213,6 @@ st.markdown("""
         font-size: 13px;
     }
 
-    /* Buttons */
-
     div.stButton > button {
         border-radius: 10px;
         font-weight: 600;
@@ -163,8 +223,6 @@ st.markdown("""
         border-color: #6366f1;
         color: #4338ca;
     }
-
-    /* Forms */
 
     [data-testid="stForm"] {
         background: white;
@@ -177,13 +235,22 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# Sidebar Navigation
+# ==================================
+# SIDEBAR NAVIGATION
+# ==================================
+
 st.sidebar.title("📚 StudyBuddy")
 st.sidebar.caption("Student Productivity Dashboard")
 
 selected_page = st.sidebar.radio(
     "Navigation",
-    ["Dashboard", "My Tasks"]
+    [
+        "Dashboard",
+        "My Tasks",
+        "Calendar",
+        "Analytics",
+        "Weekly Planner"
+    ]
 )
 
 st.sidebar.divider()
@@ -193,12 +260,27 @@ st.sidebar.caption(
 )
 
 
-# Session State
+# ==================================
+# SESSION STATE
+# ==================================
+
 if "editing_task_id" not in st.session_state:
     st.session_state.editing_task_id = None
 
+if "calendar_month" not in st.session_state:
+    today_for_calendar = date.today()
 
-# Load Task Data
+    st.session_state.calendar_month = date(
+        today_for_calendar.year,
+        today_for_calendar.month,
+        1
+    )
+
+
+# ==================================
+# LOAD TASK DATA
+# ==================================
+
 all_tasks = tasks.load_tasks()
 
 summary = tasks.progress_summary()
@@ -206,7 +288,10 @@ summary = tasks.progress_summary()
 today = date.today()
 
 
-# Task Calculations
+# ==================================
+# TASK CALCULATIONS
+# ==================================
+
 overdue_tasks = [
     task for task in all_tasks
     if not task["done"]
@@ -221,11 +306,17 @@ upcoming_tasks = [
 
 upcoming_tasks.sort(key=get_deadline)
 
-recent_tasks = sorted(
-    all_tasks,
-    key=lambda task: task["id"],
-    reverse=True
-)[:5]
+recent_tasks = all_tasks[-5:][::-1]
+
+completed_tasks = [
+    task for task in all_tasks
+    if task["done"]
+]
+
+pending_tasks = [
+    task for task in all_tasks
+    if not task["done"]
+]
 
 
 # ==================================
@@ -234,7 +325,6 @@ recent_tasks = sorted(
 
 if selected_page == "Dashboard":
 
-    # Welcome Banner
     st.markdown("""
     <div class="hero">
         <h1>Welcome Back, Student! 👋</h1>
@@ -298,39 +388,66 @@ if selected_page == "Dashboard":
     with message_col:
 
         if summary["percent"] == 100 and summary["total"] > 0:
-
-            st.success(
-                "Amazing! All tasks completed."
-            )
+            st.success("Amazing! All tasks completed!")
 
         elif summary["percent"] >= 50:
-
-            st.info(
-                "Great progress! Keep going."
-            )
+            st.info("Great progress! Keep going.")
 
         else:
-
-            st.info(
-                "Every completed task counts!"
-            )
+            st.info("Every completed task counts!")
 
 
     st.divider()
 
 
-    # Upcoming Deadlines and Recent Tasks
+    # Deadline Reminders
+    st.subheader("🔔 Deadline Reminders")
+
+    if overdue_tasks:
+
+        st.error(
+            f"You have {len(overdue_tasks)} overdue task(s). "
+            "Please review them."
+        )
+
+    due_today = [
+        task for task in all_tasks
+        if not task["done"]
+        and get_deadline(task) == today
+    ]
+
+    if due_today:
+
+        for task in due_today:
+            st.warning(
+                f"Due today: {plain(task['title'])}"
+            )
+
+    if upcoming_tasks:
+
+        st.info(
+            f"You have {len(upcoming_tasks)} upcoming task(s) "
+            "within the next 3 days."
+        )
+
+    if not overdue_tasks and not due_today and not upcoming_tasks:
+
+        st.success(
+            "No urgent deadlines. You are all caught up!"
+        )
+
+
+    st.divider()
+
+
+    # Upcoming and Recent Tasks
     left_col, right_col = st.columns(2)
 
-
-    # Upcoming Deadlines
     with left_col:
 
         st.subheader("📅 Upcoming Deadlines")
 
-        st.caption(
-            "Your tasks due within the next 3 days"
-        )
+        st.caption("Tasks due within the next 3 days")
 
         if upcoming_tasks:
 
@@ -338,18 +455,15 @@ if selected_page == "Dashboard":
 
                 deadline = get_deadline(task)
 
-                safe_title = escape(task["title"])
-                safe_subject = escape(task["subject"])
-
                 st.markdown(
                     f"""
                     <div class="task-card">
                         <div class="task-title">
-                            {safe_title}
+                            {escape(task['title'])}
                         </div>
                         <div class="task-info">
-                            {safe_subject} |
-                            {task['priority']} Priority |
+                            {escape(task['subject'])} |
+                            {escape(task['priority'])} Priority |
                             {deadline}
                         </div>
                     </div>
@@ -358,56 +472,42 @@ if selected_page == "Dashboard":
                 )
 
                 if deadline == today:
-
                     st.warning("Due today!")
 
                 else:
-
-                    days_left = (
-                        deadline - today
-                    ).days
-
+                    days_left = (deadline - today).days
                     st.caption(
                         f"{days_left} day(s) remaining"
                     )
 
         else:
-
-            st.success(
-                "No upcoming deadlines. You're all clear!"
-            )
+            st.success("No upcoming deadlines!")
 
 
-    # Recent Tasks
     with right_col:
 
         st.subheader("📝 Recent Tasks")
 
-        st.caption(
-            "Your latest added tasks"
-        )
+        st.caption("Your latest added tasks")
 
         if recent_tasks:
 
             for task in recent_tasks:
 
-                if task["done"]:
-                    status = "Completed"
-                else:
-                    status = "Pending"
-
-                safe_title = escape(task["title"])
-                safe_subject = escape(task["subject"])
+                status = (
+                    "Completed" if task["done"]
+                    else "Pending"
+                )
 
                 st.markdown(
                     f"""
                     <div class="task-card">
                         <div class="task-title">
-                            {safe_title}
+                            {escape(task['title'])}
                         </div>
                         <div class="task-info">
-                            {safe_subject} |
-                            {task['priority']} Priority |
+                            {escape(task['subject'])} |
+                            {escape(task['priority'])} Priority |
                             {status}
                         </div>
                     </div>
@@ -416,10 +516,7 @@ if selected_page == "Dashboard":
                 )
 
         else:
-
-            st.info(
-                "No tasks yet. Start by adding your first task!"
-            )
+            st.info("Add your first task to get started!")
 
 
     # Overdue Tasks
@@ -437,12 +534,10 @@ if selected_page == "Dashboard":
             )
 
 
-    # Dashboard Footer
     st.divider()
 
     st.caption(
-        "StudyBuddy | Stay Focused. "
-        "Stay Organized. Keep Learning."
+        "StudyBuddy | Stay Focused. Stay Organized. Keep Learning."
     )
 
 
@@ -455,7 +550,7 @@ elif selected_page == "My Tasks":
     st.title("My Tasks")
 
     st.caption(
-        "Create, search and manage your study tasks."
+        "Create, search, filter and manage your study tasks."
     )
 
 
@@ -467,9 +562,7 @@ elif selected_page == "My Tasks":
         clear_on_submit=True
     ):
 
-        title = st.text_input(
-            "Task Title"
-        )
+        title = st.text_input("Task Title")
 
         subject = st.selectbox(
             "Subject",
@@ -486,18 +579,14 @@ elif selected_page == "My Tasks":
             PRIORITIES
         )
 
-        submitted = st.form_submit_button(
-            "Add Task"
-        )
+        submitted = st.form_submit_button("Add Task")
 
 
     if submitted:
 
         if title.strip() == "":
 
-            st.error(
-                "Please enter a task title."
-            )
+            st.error("Please enter a task title.")
 
         else:
 
@@ -508,15 +597,10 @@ elif selected_page == "My Tasks":
                 priority
             )
 
-            st.success(
-                "Task added successfully!"
-            )
+            st.success("Task added successfully!")
 
             if deadline < today:
-
-                st.warning(
-                    "This task has an overdue deadline!"
-                )
+                st.warning("This task has an overdue deadline!")
 
             st.rerun()
 
@@ -544,10 +628,18 @@ elif selected_page == "My Tasks":
         )
 
 
+    selected_status = st.selectbox(
+        "Filter by Status",
+        STATUS_OPTIONS
+    )
+
+
     task_list = tasks.get_sorted_tasks(
         selected_subject
     )
 
+
+    # Search filter
     query = search_query.strip().lower()
 
     if query:
@@ -556,6 +648,30 @@ elif selected_page == "My Tasks":
             task for task in task_list
             if query in task["title"].lower()
         ]
+
+
+    # Status filter
+    if selected_status != "All":
+
+        task_list = [
+            task for task in task_list
+            if get_task_status(task, today) == selected_status
+        ]
+
+
+    # ==================================
+    # EXPORT TASKS
+    # ==================================
+
+    st.download_button(
+        label="⬇️ Export Tasks as CSV",
+        data=create_csv(task_list),
+        file_name="studybuddy_tasks.csv",
+        mime="text/csv"
+    )
+
+
+    st.divider()
 
 
     # ==================================
@@ -573,8 +689,6 @@ elif selected_page == "My Tasks":
         )
 
         if edit_task:
-
-            st.divider()
 
             st.subheader("✏️ Edit Task")
 
@@ -623,9 +737,7 @@ elif selected_page == "My Tasks":
 
                 if edit_title.strip() == "":
 
-                    st.error(
-                        "Task title cannot be empty."
-                    )
+                    st.error("Task title cannot be empty.")
 
                 else:
 
@@ -636,25 +748,17 @@ elif selected_page == "My Tasks":
                         if task["id"] == st.session_state.editing_task_id:
 
                             task["title"] = edit_title.strip()
-
                             task["subject"] = edit_subject
-
                             task["deadline"] = str(edit_deadline)
-
                             task["priority"] = edit_priority
 
                             break
 
-
-                    tasks.save_tasks(
-                        updated_tasks
-                    )
+                    tasks.save_tasks(updated_tasks)
 
                     st.session_state.editing_task_id = None
 
-                    st.success(
-                        "Task updated successfully!"
-                    )
+                    st.success("Task updated successfully!")
 
                     st.rerun()
 
@@ -669,21 +773,16 @@ elif selected_page == "My Tasks":
 
             st.session_state.editing_task_id = None
 
-            st.warning(
-                "Selected task was not found."
-            )
+            st.warning("Selected task was not found.")
 
 
     # ==================================
     # DISPLAY TASKS
     # ==================================
 
-    if len(task_list) == 0:
+    if not task_list:
 
-        st.info(
-            "No matching tasks found."
-        )
-
+        st.info("No matching tasks found.")
 
     for task in task_list:
 
@@ -703,7 +802,6 @@ elif selected_page == "My Tasks":
         )
 
 
-        # Task Information
         if task["done"]:
 
             col1.write(
@@ -728,7 +826,7 @@ elif selected_page == "My Tasks":
             )
 
 
-        # Mark Task as Done
+        # Done button
         if not task["done"]:
 
             if col2.button(
@@ -736,36 +834,523 @@ elif selected_page == "My Tasks":
                 key=f"done_{task['id']}"
             ):
 
-                tasks.mark_done(
-                    task["id"]
-                )
-
+                tasks.mark_done(task["id"])
                 st.rerun()
 
 
-        # Delete Task
+        # Delete button
         if col3.button(
             "Delete",
             key=f"delete_{task['id']}"
         ):
 
-            tasks.delete_task(
-                task["id"]
-            )
+            tasks.delete_task(task["id"])
 
             if st.session_state.editing_task_id == task["id"]:
-
                 st.session_state.editing_task_id = None
 
             st.rerun()
 
 
-        # Edit Task
+        # Edit button
         if col4.button(
             "Edit",
             key=f"edit_{task['id']}"
         ):
 
             st.session_state.editing_task_id = task["id"]
+            st.rerun()
+
+
+# ==================================
+# CALENDAR PAGE
+# ==================================
+
+elif selected_page == "Calendar":
+
+    st.title("📅 Study Calendar")
+
+    st.caption(
+        "View your tasks and deadlines month by month."
+    )
+
+
+    # Month navigation
+    month_col1, month_col2, month_col3 = st.columns([1, 3, 1])
+
+    with month_col1:
+
+        if st.button("⬅ Previous Month"):
+
+            current_month = st.session_state.calendar_month
+
+            if current_month.month == 1:
+
+                st.session_state.calendar_month = date(
+                    current_month.year - 1,
+                    12,
+                    1
+                )
+
+            else:
+
+                st.session_state.calendar_month = date(
+                    current_month.year,
+                    current_month.month - 1,
+                    1
+                )
 
             st.rerun()
+
+
+    with month_col2:
+
+        current_month = st.session_state.calendar_month
+
+        st.markdown(
+            f"<h3 style='text-align:center;'>"
+            f"{current_month.strftime('%B %Y')}"
+            f"</h3>",
+            unsafe_allow_html=True
+        )
+
+
+    with month_col3:
+
+        if st.button("Next Month ➡"):
+
+            current_month = st.session_state.calendar_month
+
+            if current_month.month == 12:
+
+                st.session_state.calendar_month = date(
+                    current_month.year + 1,
+                    1,
+                    1
+                )
+
+            else:
+
+                st.session_state.calendar_month = date(
+                    current_month.year,
+                    current_month.month + 1,
+                    1
+                )
+
+            st.rerun()
+
+
+    st.divider()
+
+
+    # Calendar headings
+    weekdays = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday"
+    ]
+
+    heading_cols = st.columns(7)
+
+    for index, weekday in enumerate(weekdays):
+
+        heading_cols[index].markdown(
+            f"**{weekday}**"
+        )
+
+
+    # Calendar grid
+    month_calendar = calendar.monthcalendar(
+        current_month.year,
+        current_month.month
+    )
+
+    for week in month_calendar:
+
+        day_cols = st.columns(7)
+
+        for index, day_number in enumerate(week):
+
+            with day_cols[index]:
+
+                if day_number == 0:
+
+                    st.write(" ")
+
+                else:
+
+                    selected_date = date(
+                        current_month.year,
+                        current_month.month,
+                        day_number
+                    )
+
+                    if selected_date == today:
+
+                        st.markdown(
+                            f"**:blue[{day_number} — TODAY]**"
+                        )
+
+                    else:
+
+                        st.markdown(
+                            f"**{day_number}**"
+                        )
+
+                    day_tasks = get_tasks_for_date(
+                        all_tasks,
+                        selected_date
+                    )
+
+                    for task in day_tasks[:3]:
+
+                        if task["done"]:
+
+                            st.caption(
+                                f"✅ {escape(task['title'])}"
+                            )
+
+                        else:
+
+                            st.caption(
+                                f"📌 {escape(task['title'])}"
+                            )
+
+                    if len(day_tasks) > 3:
+
+                        st.caption(
+                            f"+ {len(day_tasks) - 3} more"
+                        )
+
+                    if day_tasks:
+
+                        st.caption(
+                            f"{len(day_tasks)} task(s)"
+                        )
+
+
+    st.divider()
+
+    st.subheader("📌 Selected Month Tasks")
+
+    month_tasks = [
+        task for task in all_tasks
+        if get_deadline(task).year == current_month.year
+        and get_deadline(task).month == current_month.month
+    ]
+
+    month_tasks.sort(key=get_deadline)
+
+    if month_tasks:
+
+        for task in month_tasks:
+
+            status = get_task_status(task, today)
+
+            st.write(
+                f"**{task['title']}** — "
+                f"{task['deadline']} | "
+                f"{task['subject']} | "
+                f"{status}"
+            )
+
+    else:
+
+        st.info("No tasks scheduled for this month.")
+
+
+# ==================================
+# ANALYTICS PAGE
+# ==================================
+
+elif selected_page == "Analytics":
+
+    st.title("📊 Study Analytics")
+
+    st.caption(
+        "Understand your productivity and study progress."
+    )
+
+
+    # Overview metrics
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Total Tasks",
+        summary["total"]
+    )
+
+    col2.metric(
+        "Completion Rate",
+        f"{summary['percent']}%"
+    )
+
+    col3.metric(
+        "Overdue Tasks",
+        len(overdue_tasks)
+    )
+
+
+    st.divider()
+
+
+    if all_tasks:
+
+        # Subject-wise progress
+        st.subheader("📚 Subject-wise Progress")
+
+        subject_data = []
+
+        for subject_name in SUBJECTS:
+
+            subject_tasks = [
+                task for task in all_tasks
+                if task["subject"] == subject_name
+            ]
+
+            completed_count = sum(
+                1 for task in subject_tasks
+                if task["done"]
+            )
+
+            pending_count = sum(
+                1 for task in subject_tasks
+                if not task["done"]
+            )
+
+            subject_data.append({
+                "Subject": subject_name,
+                "Completed": completed_count,
+                "Pending": pending_count
+            })
+
+
+        subject_df = pd.DataFrame(subject_data)
+
+        st.bar_chart(
+            subject_df,
+            x="Subject",
+            y=["Completed", "Pending"]
+        )
+
+
+        st.divider()
+
+
+        # Priority distribution
+        st.subheader("🎯 Priority Distribution")
+
+        priority_data = []
+
+        for priority_name in PRIORITIES:
+
+            count = sum(
+                1 for task in all_tasks
+                if task["priority"] == priority_name
+            )
+
+            priority_data.append({
+                "Priority": priority_name,
+                "Tasks": count
+            })
+
+
+        priority_df = pd.DataFrame(priority_data)
+
+        st.bar_chart(
+            priority_df,
+            x="Priority",
+            y="Tasks"
+        )
+
+
+        st.divider()
+
+
+        # Completion summary
+        st.subheader("✅ Completion Summary")
+
+        completed_count = len(completed_tasks)
+        pending_count = len(pending_tasks)
+
+        result_col1, result_col2 = st.columns(2)
+
+        with result_col1:
+
+            st.metric(
+                "Completed Tasks",
+                completed_count
+            )
+
+            if summary["total"] > 0:
+
+                st.progress(
+                    completed_count / summary["total"]
+                )
+
+        with result_col2:
+
+            st.metric(
+                "Pending Tasks",
+                pending_count
+            )
+
+            if summary["total"] > 0:
+
+                st.progress(
+                    pending_count / summary["total"]
+                )
+
+
+    else:
+
+        st.info(
+            "Add some tasks to see your study analytics."
+        )
+
+
+# ==================================
+# WEEKLY PLANNER PAGE
+# ==================================
+
+elif selected_page == "Weekly Planner":
+
+    st.title("🗓️ Weekly Study Planner")
+
+    st.caption(
+        "Organize your study tasks for the next seven days."
+    )
+
+
+    week_end = today + timedelta(days=6)
+
+    st.info(
+        f"Planning period: {today} to {week_end}"
+    )
+
+
+    weekly_tasks = [
+        task for task in all_tasks
+        if today <= get_deadline(task) <= week_end
+    ]
+
+    weekly_tasks.sort(key=get_deadline)
+
+
+    # Weekly overview
+    weekly_pending = [
+        task for task in weekly_tasks
+        if not task["done"]
+    ]
+
+    weekly_completed = [
+        task for task in weekly_tasks
+        if task["done"]
+    ]
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Weekly Tasks",
+        len(weekly_tasks)
+    )
+
+    col2.metric(
+        "Completed",
+        len(weekly_completed)
+    )
+
+    col3.metric(
+        "Remaining",
+        len(weekly_pending)
+    )
+
+
+    st.divider()
+
+
+    # Group tasks by day
+    for day_offset in range(7):
+
+        current_day = today + timedelta(days=day_offset)
+
+        day_tasks = get_tasks_for_date(
+            weekly_tasks,
+            current_day
+        )
+
+        if current_day == today:
+
+            st.subheader(
+                f"📍 Today — {current_day.strftime('%A, %d %B')}"
+            )
+
+        else:
+
+            st.subheader(
+                f"📅 {current_day.strftime('%A, %d %B')}"
+            )
+
+
+        if day_tasks:
+
+            for task in day_tasks:
+
+                status = get_task_status(task, today)
+
+                if task["done"]:
+
+                    st.success(
+                        f"✅ {task['title']} — "
+                        f"{task['subject']} | {status}"
+                    )
+
+                else:
+
+                    st.markdown(
+                        f"**{get_priority_label(task['priority'])}: "
+                        f"{plain(task['title'])}**"
+                    )
+
+                    st.caption(
+                        f"{task['subject']} | {status}"
+                    )
+
+        else:
+
+            st.caption(
+                "No tasks planned for this day."
+            )
+
+
+        st.divider()
+
+
+    # Weekly progress
+    st.subheader("📈 Weekly Progress")
+
+    if weekly_tasks:
+
+        weekly_percent = round(
+            len(weekly_completed) / len(weekly_tasks) * 100
+        )
+
+        st.progress(
+            weekly_percent / 100
+        )
+
+        st.write(
+            f"**{weekly_percent}% completed** — "
+            f"{len(weekly_completed)} of "
+            f"{len(weekly_tasks)} weekly tasks"
+        )
+
+    else:
+
+        st.info(
+            "No tasks scheduled for the next seven days."
+        )
