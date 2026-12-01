@@ -4,6 +4,8 @@ from datetime import date
 import tasks
 
 SUBJECTS = ["Machine Learning", "Database Systems", "Calculus", "Other"]
+PRIORITIES = ["High", "Medium", "Low"]
+
 
 def plain(text):
     for ch in ["\\", "*", "_", "~", "`", "$", "[", "]"]:
@@ -35,6 +37,7 @@ st.set_page_config(
     page_icon="📚",
     layout="wide"
 )
+
 
 # Custom dashboard styling
 st.markdown("""
@@ -89,12 +92,19 @@ st.sidebar.divider()
 st.sidebar.caption("Organize your studies. Stay productive.")
 
 
+# Session state for editing
+if "editing_task_id" not in st.session_state:
+    st.session_state.editing_task_id = None
+
+
 # Load task data
 all_tasks = tasks.load_tasks()
 summary = tasks.progress_summary()
 
 today = date.today()
 
+
+# Task calculations
 overdue_tasks = [
     task for task in all_tasks
     if not task["done"] and get_deadline(task) < today
@@ -119,6 +129,7 @@ recent_tasks = sorted(
 if selected_page == "Dashboard":
 
     st.title("Welcome back, Student! 👋")
+
     st.markdown(
         '<p class="dashboard-subtitle">'
         'Here is an overview of your study progress.'
@@ -152,11 +163,14 @@ if selected_page == "Dashboard":
     left_col, right_col = st.columns(2)
 
     with left_col:
+
         st.subheader("📅 Upcoming Deadlines")
         st.caption("Tasks due within the next 3 days")
 
         if upcoming_tasks:
+
             for task in upcoming_tasks:
+
                 deadline = get_deadline(task)
 
                 st.markdown(
@@ -166,20 +180,25 @@ if selected_page == "Dashboard":
 
                 if deadline == today:
                     st.warning("Due today!")
+
                 else:
                     days_left = (deadline - today).days
                     st.info(f"Due in {days_left} day(s)")
 
                 st.divider()
+
         else:
             st.success("No upcoming deadlines!")
 
     with right_col:
+
         st.subheader("📝 Recent Tasks")
         st.caption("Your latest added tasks")
 
         if recent_tasks:
+
             for task in recent_tasks:
+
                 if task["done"]:
                     status = "Completed"
                 else:
@@ -195,14 +214,17 @@ if selected_page == "Dashboard":
                 )
 
                 st.divider()
+
         else:
             st.info("No tasks available. Add your first task!")
 
     # Overdue section
     if overdue_tasks:
+
         st.subheader("⚠️ Overdue Tasks")
 
         for task in overdue_tasks:
+
             st.error(
                 f"{plain(task['title'])} — "
                 f"Deadline: {task['deadline']}"
@@ -215,7 +237,7 @@ elif selected_page == "My Tasks":
     st.title("My Tasks")
     st.caption("Create, search and manage your study tasks.")
 
-    # Add task form
+    # ADD TASK
     st.subheader("Add a New Task")
 
     with st.form("add_task_form", clear_on_submit=True):
@@ -234,15 +256,18 @@ elif selected_page == "My Tasks":
 
         priority = st.selectbox(
             "Priority",
-            ["High", "Medium", "Low"]
+            PRIORITIES
         )
 
         submitted = st.form_submit_button("Add Task")
 
     if submitted:
+
         if title.strip() == "":
             st.error("Please enter a task title.")
+
         else:
+
             tasks.add_task(
                 title.strip(),
                 subject,
@@ -255,20 +280,24 @@ elif selected_page == "My Tasks":
             if deadline < today:
                 st.warning("This task has an overdue deadline!")
 
+            st.rerun()
+
     st.divider()
 
-    # Subject filter and search
+    # SUBJECT FILTER AND SEARCH
     st.subheader("Your Task List")
 
     filter_col, search_col = st.columns(2)
 
     with filter_col:
+
         selected_subject = st.selectbox(
             "Filter by Subject",
             ["All"] + SUBJECTS
         )
 
     with search_col:
+
         search_query = st.text_input(
             "Search Tasks",
             placeholder="Search by task title..."
@@ -279,18 +308,106 @@ elif selected_page == "My Tasks":
     query = search_query.strip().lower()
 
     if query:
+
         task_list = [
             task for task in task_list
             if query in task["title"].lower()
         ]
 
+    # EDIT TASK FORM
+    if st.session_state.editing_task_id is not None:
+
+        edit_task = next(
+            (
+                task for task in all_tasks
+                if task["id"] == st.session_state.editing_task_id
+            ),
+            None
+        )
+
+        if edit_task:
+
+            st.divider()
+            st.subheader("✏️ Edit Task")
+
+            with st.form("edit_task_form"):
+
+                edit_title = st.text_input(
+                    "Task Title",
+                    value=edit_task["title"]
+                )
+
+                edit_subject = st.selectbox(
+                    "Subject",
+                    SUBJECTS,
+                    index=(
+                        SUBJECTS.index(edit_task["subject"])
+                        if edit_task["subject"] in SUBJECTS
+                        else 0
+                    )
+                )
+
+                edit_deadline = st.date_input(
+                    "Deadline",
+                    value=get_deadline(edit_task)
+                )
+
+                edit_priority = st.selectbox(
+                    "Priority",
+                    PRIORITIES,
+                    index=PRIORITIES.index(edit_task["priority"])
+                )
+
+                update_button = st.form_submit_button("Update Task")
+
+                cancel_button = st.form_submit_button("Cancel")
+
+            if update_button:
+
+                if edit_title.strip() == "":
+                    st.error("Task title cannot be empty.")
+
+                else:
+
+                    updated_tasks = tasks.load_tasks()
+
+                    for task in updated_tasks:
+
+                        if task["id"] == st.session_state.editing_task_id:
+
+                            task["title"] = edit_title.strip()
+                            task["subject"] = edit_subject
+                            task["deadline"] = str(edit_deadline)
+                            task["priority"] = edit_priority
+
+                            break
+
+                    tasks.save_tasks(updated_tasks)
+
+                    st.session_state.editing_task_id = None
+
+                    st.success("Task updated successfully!")
+                    st.rerun()
+
+            if cancel_button:
+
+                st.session_state.editing_task_id = None
+                st.rerun()
+
+        else:
+
+            st.session_state.editing_task_id = None
+            st.warning("Selected task was not found.")
+
+
+    # DISPLAY TASKS
     if len(task_list) == 0:
+
         st.info("No matching tasks found.")
 
-    # Display tasks
     for task in task_list:
 
-        col1, col2, col3 = st.columns([6, 1, 1])
+        col1, col2, col3, col4 = st.columns([5, 1, 1, 1])
 
         task_deadline = get_deadline(task)
 
@@ -304,12 +421,14 @@ elif selected_page == "My Tasks":
         )
 
         if task["done"]:
+
             col1.write(
                 f"~~{plain(task['title'])}~~ "
                 f"({task['subject']}, due {task['deadline']})"
             )
 
         elif is_overdue:
+
             col1.markdown(
                 f"⚠️ **OVERDUE** - {priority_label}: "
                 f"{plain(task['title'])} "
@@ -317,6 +436,7 @@ elif selected_page == "My Tasks":
             )
 
         else:
+
             col1.markdown(
                 f"{priority_label}: "
                 f"{plain(task['title'])} "
@@ -325,10 +445,12 @@ elif selected_page == "My Tasks":
 
         # Mark task as done
         if not task["done"]:
+
             if col2.button(
                 "Done",
                 key=f"done_{task['id']}"
             ):
+
                 tasks.mark_done(task["id"])
                 st.rerun()
 
@@ -337,5 +459,19 @@ elif selected_page == "My Tasks":
             "Delete",
             key=f"delete_{task['id']}"
         ):
+
             tasks.delete_task(task["id"])
+
+            if st.session_state.editing_task_id == task["id"]:
+                st.session_state.editing_task_id = None
+
+            st.rerun()
+
+        # Edit task
+        if col4.button(
+            "Edit",
+            key=f"edit_{task['id']}"
+        ):
+
+            st.session_state.editing_task_id = task["id"]
             st.rerun()
