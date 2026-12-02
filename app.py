@@ -17,7 +17,10 @@ import tasks
 
 SUBJECTS = [
     "Machine Learning",
+    "Operating Systems",
+    "Compiler Construction",
     "Database Systems",
+    "Web Engineering",
     "Calculus",
     "Other"
 ]
